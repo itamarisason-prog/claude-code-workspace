@@ -134,15 +134,15 @@ const COLUMN_TITLES = { protein: 'חלבון', carbs: 'פחמימה', fat: 'שו
 // with the app, e.g. 'videos/bench-press.mp4'.
 // After changing this list, increase VIDEO_DEFAULTS_VERSION so installed
 // copies pick up the new videos (videos the user chose himself are kept).
-const VIDEO_DEFAULTS_VERSION = 2;
+const VIDEO_DEFAULTS_VERSION = 3;
 const DEFAULT_VIDEOS = {
-  'לחיצת חזה עם משקולות בשיפוע עליון': 'sh5ZsRpEZCw',
-  'בנץ\' פרס': 'gRVjAtPip0Y',
-  'לחיצת כתפיים עם משקולות בישיבה': 'WKEl69bIGus',
-  'הרחקת כתפיים עם משקולות בעמידה': 'ssAo_xwFt5c',
-  'פשיטת מרפק עם מוט': 'Qgh72G5hRBg',
-  'פשיטת מרפק עם חבל מאחורי הראש': 'VGCB73_qM-g',
-  'סקוואט עם מוט חופשי': 'QLbMsabhBqY',
+  'לחיצת חזה עם משקולות בשיפוע עליון': 'videos/w1-1-incline-dumbbell-press.mp4',
+  'בנץ\' פרס': 'videos/w1-2-bench-press.mp4',
+  'לחיצת כתפיים עם משקולות בישיבה': 'videos/w1-3-seated-shoulder-press.mp4',
+  'הרחקת כתפיים עם משקולות בעמידה': 'videos/w1-4-lateral-raise.mp4',
+  'פשיטת מרפק עם מוט': 'videos/w1-5-bar-pushdown.mp4',
+  'פשיטת מרפק עם חבל מאחורי הראש': 'videos/w1-6-overhead-rope-extension.mp4',
+  'סקוואט עם מוט חופשי': 'videos/w1-7-barbell-squat.mp4',
   'פולי עליון עם מוט': 'CAwf7n6Luuc',
   'חתירה אופקית עם משולש': 'oFtfkSElE0s',
   'חתירה במכונה': 'ev_CmpFI1i0',
