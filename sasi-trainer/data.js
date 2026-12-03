@@ -128,3 +128,26 @@ const NUTRITION = [
 ];
 
 const COLUMN_TITLES = { protein: 'חלבון', carbs: 'פחמימה', fat: 'שומן' };
+
+// Default demo videos (YouTube IDs) by exercise name. Shown in the in-app player.
+const DEFAULT_VIDEOS = {
+  'לחיצת חזה עם משקולות בשיפוע עליון': 'sh5ZsRpEZCw',
+  'בנץ\' פרס': 'gRVjAtPip0Y',
+  'לחיצת כתפיים עם משקולות בישיבה': 'WKEl69bIGus',
+  'הרחקת כתפיים עם משקולות בעמידה': 'ssAo_xwFt5c',
+  'פשיטת מרפק עם מוט': 'Qgh72G5hRBg',
+  'פשיטת מרפק עם חבל מאחורי הראש': 'VGCB73_qM-g',
+  'סקוואט עם מוט חופשי': 'QLbMsabhBqY',
+  'פולי עליון עם מוט': 'CAwf7n6Luuc',
+  'חתירה אופקית עם משולש': 'oFtfkSElE0s',
+  'חתירה במכונה': 'ev_CmpFI1i0',
+  'פייספול': '0Po47vvj9g4',
+  'יד קדמית עם מוט בקרוס': 'd7friQusjF8',
+  'יד קדמית בישיבה 2 ידיים מאחורי הגב': 't24mTZKfpGg',
+  'לחיצת חזה עם משקולות בשיפוע נטראלי': 'M0tN99QgPyU',
+  'פולי עליון עם משולש': '-HA56qLRK84',
+  'יד קדמית עם 2 משקולות בעמידה': 'ykJmrZ5v0Oo',
+  'פשיטת מרפק עם חבל': 'd-ySLTHUgQA',
+  'לאנג\' בולגרי עם משקולת': '-IpkZv8tZYM',
+  'הרמת רגליים למעלה מהריצפה': 'sY2ZgV2Sj_s',
+};

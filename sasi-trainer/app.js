@@ -15,9 +15,15 @@ function buildProgram() {
       rest,
       note: note || '',
       comment: '',
+      video: defaultVideo(name),
       sets: sets.map(([reps, weight]) => ({ id: uid(), reps, weight })),
     })),
   }));
+}
+
+// video: { type: 'youtube', id } | { type: 'file', key, name } | null
+function defaultVideo(name) {
+  return DEFAULT_VIDEOS[name] ? { type: 'youtube', id: DEFAULT_VIDEOS[name] } : null;
 }
 
 function freshState() {
@@ -44,6 +50,59 @@ function loadState() {
 
 let S = loadState();
 const save = () => localStorage.setItem(STORE_KEY, JSON.stringify(S));
+
+// One-time upgrade for installs from before videos existed.
+if (!S.videosSeeded) {
+  S.workouts.forEach((w) => w.exercises.forEach((e) => { if (e.video === undefined) e.video = defaultVideo(e.name); }));
+  S.videosSeeded = true;
+  save();
+}
+
+/* ================= Uploaded video storage (IndexedDB) ================= */
+const VideoDB = {
+  _db: null,
+  open() {
+    if (this._db) return this._db;
+    this._db = new Promise((resolve, reject) => {
+      const req = indexedDB.open('sasi-trainer-videos', 1);
+      req.onupgradeneeded = () => req.result.createObjectStore('videos');
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    return this._db;
+  },
+  async run(mode, fn) {
+    const db = await this.open();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction('videos', mode);
+      const req = fn(tx.objectStore('videos'));
+      tx.oncomplete = () => resolve(req && req.result);
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+  },
+  put(key, blob) { return this.run('readwrite', (s) => s.put(blob, key)); },
+  get(key) { return this.run('readonly', (s) => s.get(key)); },
+  keys() { return this.run('readonly', (s) => s.getAllKeys()); },
+  del(key) { return this.run('readwrite', (s) => s.delete(key)); },
+};
+
+// Delete uploaded clips that no exercise uses anymore.
+async function cleanupVideos() {
+  try {
+    const used = new Set();
+    S.workouts.forEach((w) => w.exercises.forEach((e) => { if (e.video && e.video.type === 'file') used.add(e.video.key); }));
+    const keys = await VideoDB.keys();
+    await Promise.all(keys.filter((k) => !used.has(k)).map((k) => VideoDB.del(k)));
+  } catch (e) { /* ignore */ }
+}
+
+function parseYouTubeId(text) {
+  const t = String(text || '').trim();
+  if (/^[\w-]{11}$/.test(t)) return t;
+  const m = t.match(/(?:youtu\.be\/|[?&]v=|\/shorts\/|\/embed\/|\/live\/)([\w-]{11})/);
+  return m ? m[1] : null;
+}
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 
 /* ================= Helpers ================= */
@@ -87,6 +146,7 @@ const ICON = {
   down: '<svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>',
+  close: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>',
   flag: '<svg viewBox="0 0 24 24"><path d="M5 21V4h11l-2 4 2 4H5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg>',
 };
 
@@ -211,7 +271,6 @@ function renderExercise(ex, isActive) {
   const allDone = isActive && ex.sets.length > 0 && ex.sets.every((s) => done[s.id]);
   const last = lastSessionFor(ex.name);
   const lastTxt = last ? last.sets.map((s) => `${s.reps}×${fmtWeight(s.weight)}`).join(' · ') : '';
-  const yt = `https://www.youtube.com/results?search_query=${encodeURIComponent(ex.name + ' תרגיל')}`;
 
   const rows = ex.sets.map((s, i) => `
     <div class="set-row ${done[s.id] ? 'done' : ''}">
@@ -233,7 +292,7 @@ function renderExercise(ex, isActive) {
           ${ex.note ? `<div class="meta note">${esc(ex.note)}</div>` : ''}
           ${lastTxt ? `<div class="meta last">פעם קודמת: ${lastTxt}</div>` : ''}
         </div>
-        <a class="video-btn" href="${yt}" target="_blank" rel="noopener" aria-label="סרטון הדגמה">${ICON.play}</a>
+        <button class="video-btn ${ex.video ? '' : 'empty'}" data-act="play-video" data-ex="${ex.id}" aria-label="סרטון הדגמה">${ICON.play}</button>
       </header>
       ${ex.comment
         ? `<button class="comment" data-act="comment" data-ex="${ex.id}">${ICON.note}<span>${esc(ex.comment)}</span></button>`
@@ -267,6 +326,8 @@ function renderExerciseEdit(ex, i, n) {
         <button class="round" data-act="remove-set" data-ex="${ex.id}" aria-label="הסר סט">−</button>
         <button class="round" data-act="add-set" data-ex="${ex.id}" aria-label="הוסף סט">+</button>
       </div>
+      <button class="btn small video-edit-btn" data-act="edit-video" data-ex="${ex.id}">
+        ${ICON.play}<span>${ex.video ? (ex.video.type === 'file' ? 'סרטון מהטלפון · שנה' : 'סרטון יוטיוב · שנה') : 'הוסף סרטון הדגמה'}</span></button>
       <div class="edit-actions">
         <button class="icon-btn" data-act="move-ex" data-ex="${ex.id}" data-dir="-1" ${i === 0 ? 'disabled' : ''} aria-label="הזז למעלה">${ICON.up}</button>
         <button class="icon-btn" data-act="move-ex" data-ex="${ex.id}" data-dir="1" ${i === n - 1 ? 'disabled' : ''} aria-label="הזז למטה">${ICON.down}</button>
@@ -493,6 +554,111 @@ function confirmSheet(title, text, buttons) {
   });
 }
 
+/* ================= Video player ================= */
+let playerUrl = null;
+
+async function openVideoPlayer(exId) {
+  const { ex } = findExercise(exId);
+  if (!ex) return;
+  if (!ex.video) { openVideoEditor(exId); return; }
+  const v = ex.video;
+  const root = $('#player-root');
+  let frame;
+  let vertical = false;
+  if (v.type === 'youtube') {
+    frame = navigator.onLine === false
+      ? '<div class="player-msg">אין חיבור לאינטרנט.<br>סרטוני יוטיוב צריכים אינטרנט.</div>'
+      : `<iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(v.id)}?autoplay=1&playsinline=1&rel=0&modestbranding=1"
+          title="${esc(ex.name)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen
+          referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
+  } else {
+    let blob = null;
+    try { blob = await VideoDB.get(v.key); } catch (e) { /* ignore */ }
+    if (blob) {
+      playerUrl = URL.createObjectURL(blob);
+      frame = `<video src="${playerUrl}" controls autoplay playsinline loop></video>`;
+      vertical = true;
+    } else {
+      frame = '<div class="player-msg">הסרטון לא נמצא בטלפון.<br>אפשר להעלות אותו שוב.</div>';
+    }
+  }
+  root.innerHTML = `
+    <div class="player-backdrop" data-act="close-player"></div>
+    <div class="player" role="dialog" aria-label="סרטון הדגמה">
+      <div class="player-head">
+        <h3>${esc(ex.name)}</h3>
+        <button class="player-close" data-act="close-player" aria-label="סגור">${ICON.close}</button>
+      </div>
+      <div class="player-frame ${vertical ? 'vertical' : ''}">${frame}</div>
+      <div class="player-actions">
+        ${v.type === 'youtube' ? `<a class="btn small" href="https://www.youtube.com/watch?v=${encodeURIComponent(v.id)}" target="_blank" rel="noopener">לא מתנגן? פתח ביוטיוב</a>` : ''}
+        <button class="btn small" data-act="edit-video" data-ex="${ex.id}">החלף סרטון</button>
+      </div>
+    </div>`;
+  root.hidden = false;
+  requestAnimationFrame(() => root.classList.add('open'));
+}
+
+function closeVideoPlayer() {
+  const root = $('#player-root');
+  root.classList.remove('open');
+  root.innerHTML = ''; // removing the iframe/video stops playback
+  root.hidden = true;
+  if (playerUrl) { URL.revokeObjectURL(playerUrl); playerUrl = null; }
+}
+
+function openVideoEditor(exId) {
+  closeVideoPlayer();
+  const { ex } = findExercise(exId);
+  if (!ex) return;
+  const v = ex.video;
+  const current = !v ? 'אין עדיין סרטון לתרגיל הזה.'
+    : v.type === 'youtube' ? 'כרגע: סרטון מיוטיוב.' : `כרגע: סרטון מהטלפון${v.name ? ` (${esc(v.name)})` : ''}.`;
+  const search = `https://www.youtube.com/results?search_query=${encodeURIComponent(ex.name + ' תרגיל')}`;
+  openSheet(`
+    <div class="sheet-title">סרטון הדגמה</div>
+    <div class="sheet-sub">${esc(ex.name)}</div>
+    <div class="sheet-text">${current}</div>
+    <label class="field video-field"><span>קישור מיוטיוב</span>
+      <input type="text" id="yt-input" dir="ltr" placeholder="https://youtube.com/..." value="${v && v.type === 'youtube' ? `https://youtu.be/${esc(v.id)}` : ''}"></label>
+    <div class="field-error" id="yt-error" hidden>הקישור לא נראה כמו סרטון יוטיוב.</div>
+    <button class="btn primary full" id="yt-save">שמור קישור</button>
+    <div class="or"><span>או</span></div>
+    <label class="btn full upload-btn">
+      <input type="file" accept="video/*" id="file-input" hidden>
+      <span id="upload-label">העלה סרטון מהטלפון</span>
+    </label>
+    <div class="sheet-actions stack">
+      <a class="btn" href="${search}" target="_blank" rel="noopener">חפש סרטון ביוטיוב (ואז העתק את הקישור)</a>
+      ${v ? '<button class="btn danger-text" id="video-remove">הסר סרטון</button>' : ''}
+      <button class="btn" data-act="close-sheet">סגור</button>
+    </div>`, (sheet) => {
+    const done = () => { save(); render(); cleanupVideos(); };
+    $('#yt-save', sheet).addEventListener('click', () => {
+      const id = parseYouTubeId($('#yt-input', sheet).value);
+      if (!id) { $('#yt-error', sheet).hidden = false; return; }
+      ex.video = { type: 'youtube', id };
+      done(); closeSheet(); setTimeout(() => openVideoPlayer(ex.id), 220);
+    });
+    $('#file-input', sheet).addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      $('#upload-label', sheet).textContent = 'שומר את הסרטון...';
+      try {
+        const key = uid();
+        await VideoDB.put(key, file);
+        ex.video = { type: 'file', key, name: file.name };
+        done(); closeSheet(); setTimeout(() => openVideoPlayer(ex.id), 220);
+      } catch (err) {
+        $('#upload-label', sheet).textContent = 'העלה סרטון מהטלפון';
+        toast('לא הצלחתי לשמור. אולי אין מספיק מקום בטלפון');
+      }
+    });
+    const rm = $('#video-remove', sheet);
+    if (rm) rm.addEventListener('click', () => { ex.video = null; done(); closeSheet(); });
+  });
+}
+
 /* ================= Workout session ================= */
 function startWorkout() {
   S.active = { workoutId: S.selected, startedAt: Date.now(), pausedAt: null, pausedMs: 0, done: {} };
@@ -572,6 +738,9 @@ const actions = {
   'edit-value': (el) => openValueEditor(el.dataset.ex, el.dataset.set, el.dataset.field),
   'comment': (el) => openCommentEditor(el.dataset.ex),
   'close-sheet': closeSheet,
+  'play-video': (el) => openVideoPlayer(el.dataset.ex),
+  'edit-video': (el) => openVideoEditor(el.dataset.ex),
+  'close-player': closeVideoPlayer,
   'toggle-edit': () => { editMode = !editMode; render(); },
   'add-workout': () => {
     const w = { id: uid(), name: `אימון ${S.workouts.length + 1}`, exercises: [] };
@@ -591,14 +760,14 @@ const actions = {
         if (S.active && S.active.workoutId === w.id) S.active = null;
         S.workouts = S.workouts.filter((x) => x.id !== w.id);
         S.selected = S.workouts[0] && S.workouts[0].id;
-        save(); render();
+        save(); render(); cleanupVideos();
       } },
       { label: 'ביטול' },
     ]);
   },
   'add-exercise': () => {
     const w = workoutById(S.selected);
-    w.exercises.push({ id: uid(), name: 'תרגיל חדש', range: '10-12', rest: 90, note: '', comment: '',
+    w.exercises.push({ id: uid(), name: 'תרגיל חדש', range: '10-12', rest: 90, note: '', comment: '', video: null,
       sets: [0, 1, 2].map(() => ({ id: uid(), reps: 10, weight: null })) });
     save(); render();
     const inputs = document.querySelectorAll('.name-input');
@@ -608,7 +777,7 @@ const actions = {
   'delete-ex': (el) => {
     const { w, ex } = findExercise(el.dataset.ex);
     confirmSheet(`למחוק את "${esc(ex.name)}"?`, '', [
-      { label: 'מחק', cls: 'danger', run: () => { w.exercises = w.exercises.filter((e) => e.id !== ex.id); save(); render(); } },
+      { label: 'מחק', cls: 'danger', run: () => { w.exercises = w.exercises.filter((e) => e.id !== ex.id); save(); render(); cleanupVideos(); } },
       { label: 'ביטול' },
     ]);
   },
@@ -632,7 +801,7 @@ const actions = {
   },
   'reset-program': () => confirmSheet('לשחזר את התוכנית המקורית?', 'כל השינויים בתרגילים, במשקלים ובהערות יימחקו. ההיסטוריה ותזונה נשמרות.', [
     { label: 'שחזר', cls: 'danger', run: () => {
-      S.workouts = buildProgram(); S.selected = S.workouts[0].id; S.active = null; save(); render();
+      S.workouts = buildProgram(); S.selected = S.workouts[0].id; S.active = null; save(); render(); cleanupVideos();
     } },
     { label: 'ביטול' },
   ]),
@@ -693,3 +862,7 @@ syncWakeLock();
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('#player-root').hidden) closeVideoPlayer();
+});

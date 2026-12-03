@@ -318,3 +318,36 @@ textarea { margin-top: 14px; resize: vertical; line-height: 1.5; }
 @media (min-width: 520px) {
   .cols { display: grid; grid-template-columns: repeat(3, 1fr); }
 }
+
+/* ---------- Video player ---------- */
+.video-btn { cursor: pointer; }
+.video-btn.empty { color: #5a2a2a; }
+#player-root { position: fixed; inset: 0; z-index: 45; display: flex; align-items: center; justify-content: center; padding: 16px; }
+#player-root[hidden] { display: none; }
+.player-backdrop { position: absolute; inset: 0; background: rgba(0, 0, 0, .88); opacity: 0; transition: opacity .2s; }
+.player {
+  position: relative; width: 100%; max-width: 560px; background: #111; border: 1px solid var(--red-dim);
+  border-radius: 16px; overflow: hidden; transform: scale(.94); opacity: 0; transition: all .2s ease-out;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, .7), 0 0 30px rgba(229, 9, 20, .25);
+}
+#player-root.open .player-backdrop { opacity: 1; }
+#player-root.open .player { transform: none; opacity: 1; }
+.player-head { display: flex; align-items: center; gap: 10px; padding: 12px 14px; }
+.player-head h3 { flex: 1; margin: 0; font-size: 17px; }
+.player-close { width: 36px; height: 36px; border-radius: 50%; background: #222; display: grid; place-items: center; font-size: 18px; flex: none; }
+.player-frame { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #000; }
+.player-frame.vertical { aspect-ratio: auto; height: min(62vh, 640px); }
+.player-frame iframe, .player-frame video { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #000; }
+.player-msg { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; color: var(--muted); line-height: 1.7; padding: 16px; }
+.player-actions { display: flex; gap: 8px; padding: 12px 14px; justify-content: center; flex-wrap: wrap; }
+.player-actions .btn { text-decoration: none; }
+
+.btn.full { width: 100%; margin-top: 10px; }
+a.btn { text-decoration: none; text-align: center; color: #fff; }
+.video-field { margin-top: 14px; }
+.field-error { color: #ff8080; font-size: 13px; margin-top: 6px; }
+.or { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; margin: 14px 0 4px; }
+.or::before, .or::after { content: ""; flex: 1; height: 1px; background: #2c2c2e; }
+.upload-btn { cursor: pointer; border-style: dashed; border-color: var(--red); }
+.video-edit-btn { align-self: flex-start; }
+.video-edit-btn svg { color: var(--red-2); font-size: 18px; }
