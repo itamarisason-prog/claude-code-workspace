@@ -129,7 +129,12 @@ const NUTRITION = [
 
 const COLUMN_TITLES = { protein: 'חלבון', carbs: 'פחמימה', fat: 'שומן' };
 
-// Default demo videos (YouTube IDs) by exercise name. Shown in the in-app player.
+// Default demo videos by exercise name, shown in the in-app player.
+// Each value is either a YouTube video ID, or a path to a video file bundled
+// with the app, e.g. 'videos/bench-press.mp4'.
+// After changing this list, increase VIDEO_DEFAULTS_VERSION so installed
+// copies pick up the new videos (videos the user chose himself are kept).
+const VIDEO_DEFAULTS_VERSION = 2;
 const DEFAULT_VIDEOS = {
   'לחיצת חזה עם משקולות בשיפוע עליון': 'sh5ZsRpEZCw',
   'בנץ\' פרס': 'gRVjAtPip0Y',
@@ -151,3 +156,26 @@ const DEFAULT_VIDEOS = {
   'לאנג\' בולגרי עם משקולת': '-IpkZv8tZYM',
   'הרמת רגליים למעלה מהריצפה': 'sY2ZgV2Sj_s',
 };
+
+// The YouTube IDs the first version shipped with (used to recognise untouched defaults). Do not edit.
+const ORIGINAL_YOUTUBE_IDS = [
+  'sh5ZsRpEZCw',
+  'gRVjAtPip0Y',
+  'WKEl69bIGus',
+  'ssAo_xwFt5c',
+  'Qgh72G5hRBg',
+  'VGCB73_qM-g',
+  'QLbMsabhBqY',
+  'CAwf7n6Luuc',
+  'oFtfkSElE0s',
+  'ev_CmpFI1i0',
+  '0Po47vvj9g4',
+  'd7friQusjF8',
+  't24mTZKfpGg',
+  'M0tN99QgPyU',
+  '-HA56qLRK84',
+  'ykJmrZ5v0Oo',
+  'd-ySLTHUgQA',
+  '-IpkZv8tZYM',
+  'sY2ZgV2Sj_s',
+];

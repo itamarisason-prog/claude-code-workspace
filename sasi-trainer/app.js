@@ -21,9 +21,20 @@ function buildProgram() {
   }));
 }
 
-// video: { type: 'youtube', id } | { type: 'file', key, name } | null
+// video: { type: 'youtube', id } | { type: 'bundled', src } | { type: 'file', key, name } | null
+// `def: true` marks a video that came from DEFAULT_VIDEOS (not chosen by the user).
 function defaultVideo(name) {
-  return DEFAULT_VIDEOS[name] ? { type: 'youtube', id: DEFAULT_VIDEOS[name] } : null;
+  const d = DEFAULT_VIDEOS[name];
+  if (!d) return null;
+  return d.startsWith('videos/') ? { type: 'bundled', src: d, def: true } : { type: 'youtube', id: d, def: true };
+}
+
+// Was this exercise's video set by the app rather than by the user?
+// (Installs from before the `def` flag: a YouTube video from the original list counts as default.)
+function hasDefaultVideo(e) {
+  if (e.video === undefined) return true;
+  if (!e.video) return false;
+  return e.video.def === true || (e.video.type === 'youtube' && ORIGINAL_YOUTUBE_IDS.includes(e.video.id));
 }
 
 function freshState() {
@@ -51,10 +62,14 @@ function loadState() {
 let S = loadState();
 const save = () => localStorage.setItem(STORE_KEY, JSON.stringify(S));
 
-// One-time upgrade for installs from before videos existed.
-if (!S.videosSeeded) {
-  S.workouts.forEach((w) => w.exercises.forEach((e) => { if (e.video === undefined) e.video = defaultVideo(e.name); }));
-  S.videosSeeded = true;
+// When the built-in video list changes, refresh every exercise that still uses
+// a default video. Videos the user picked or uploaded are left alone.
+if (S.videoDefaultsVersion !== VIDEO_DEFAULTS_VERSION) {
+  S.workouts.forEach((w) => w.exercises.forEach((e) => {
+    if (hasDefaultVideo(e)) e.video = defaultVideo(e.name);
+  }));
+  S.videoDefaultsVersion = VIDEO_DEFAULTS_VERSION;
+  delete S.videosSeeded;
   save();
 }
 
@@ -122,6 +137,7 @@ const fmtDuration = (ms) => {
 const fmtNum = (n) => (n == null || n === '' ? '' : String(Math.round(n * 100) / 100));
 const fmtWeight = (w) => (w == null || w === '' ? '—' : fmtNum(w));
 const todayKey = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const VIDEO_LABEL = { youtube: 'סרטון מיוטיוב', bundled: 'סרטון מובנה באפליקציה', file: 'סרטון מהטלפון' };
 const workoutById = (id) => S.workouts.find((w) => w.id === id);
 const findExercise = (exId) => {
   for (const w of S.workouts) {
@@ -327,7 +343,7 @@ function renderExerciseEdit(ex, i, n) {
         <button class="round" data-act="add-set" data-ex="${ex.id}" aria-label="הוסף סט">+</button>
       </div>
       <button class="btn small video-edit-btn" data-act="edit-video" data-ex="${ex.id}">
-        ${ICON.play}<span>${ex.video ? (ex.video.type === 'file' ? 'סרטון מהטלפון · שנה' : 'סרטון יוטיוב · שנה') : 'הוסף סרטון הדגמה'}</span></button>
+        ${ICON.play}<span>${ex.video ? `${VIDEO_LABEL[ex.video.type]} · שנה` : 'הוסף סרטון הדגמה'}</span></button>
       <div class="edit-actions">
         <button class="icon-btn" data-act="move-ex" data-ex="${ex.id}" data-dir="-1" ${i === 0 ? 'disabled' : ''} aria-label="הזז למעלה">${ICON.up}</button>
         <button class="icon-btn" data-act="move-ex" data-ex="${ex.id}" data-dir="1" ${i === n - 1 ? 'disabled' : ''} aria-label="הזז למטה">${ICON.down}</button>
@@ -571,6 +587,10 @@ async function openVideoPlayer(exId) {
       : `<iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(v.id)}?autoplay=1&playsinline=1&rel=0&modestbranding=1"
           title="${esc(ex.name)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen
           referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
+  } else if (v.type === 'bundled') {
+    frame = `<video src="${esc(v.src)}" controls autoplay playsinline loop preload="auto"
+      onerror="this.outerHTML='<div class=&quot;player-msg&quot;>לא הצלחתי לטעון את הסרטון.<br>בדוק את החיבור לאינטרנט.</div>'"></video>`;
+    vertical = true;
   } else {
     let blob = null;
     try { blob = await VideoDB.get(v.key); } catch (e) { /* ignore */ }
@@ -613,7 +633,9 @@ function openVideoEditor(exId) {
   if (!ex) return;
   const v = ex.video;
   const current = !v ? 'אין עדיין סרטון לתרגיל הזה.'
-    : v.type === 'youtube' ? 'כרגע: סרטון מיוטיוב.' : `כרגע: סרטון מהטלפון${v.name ? ` (${esc(v.name)})` : ''}.`;
+    : `כרגע: ${VIDEO_LABEL[v.type]}${v.type === 'file' && v.name ? ` (${esc(v.name)})` : ''}.`;
+  const dflt = defaultVideo(ex.name);
+  const canRestore = dflt && !hasDefaultVideo(ex);
   const search = `https://www.youtube.com/results?search_query=${encodeURIComponent(ex.name + ' תרגיל')}`;
   openSheet(`
     <div class="sheet-title">סרטון הדגמה</div>
@@ -630,6 +652,7 @@ function openVideoEditor(exId) {
     </label>
     <div class="sheet-actions stack">
       <a class="btn" href="${search}" target="_blank" rel="noopener">חפש סרטון ביוטיוב (ואז העתק את הקישור)</a>
+      ${canRestore ? `<button class="btn" id="video-restore">חזור לסרטון המקורי (${VIDEO_LABEL[dflt.type]})</button>` : ''}
       ${v ? '<button class="btn danger-text" id="video-remove">הסר סרטון</button>' : ''}
       <button class="btn" data-act="close-sheet">סגור</button>
     </div>`, (sheet) => {
@@ -654,6 +677,8 @@ function openVideoEditor(exId) {
         toast('לא הצלחתי לשמור. אולי אין מספיק מקום בטלפון');
       }
     });
+    const restore = $('#video-restore', sheet);
+    if (restore) restore.addEventListener('click', () => { ex.video = defaultVideo(ex.name); done(); closeSheet(); setTimeout(() => openVideoPlayer(ex.id), 220); });
     const rm = $('#video-remove', sheet);
     if (rm) rm.addEventListener('click', () => { ex.video = null; done(); closeSheet(); });
   });
