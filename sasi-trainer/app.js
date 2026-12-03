@@ -50,6 +50,7 @@ function freshState() {
     active: null, // { workoutId, startedAt, pausedAt, pausedMs, done: { setId: true } }
     history: [],
     meals: {}, // { 'YYYY-MM-DD': { breakfast: true, ... } }
+    weights: [], // [{ id, ts, kg }] sorted by ts
   };
 }
 
@@ -62,6 +63,7 @@ function loadState() {
 }
 
 let S = loadState();
+if (!Array.isArray(S.weights)) S.weights = [];
 const save = () => localStorage.setItem(STORE_KEY, JSON.stringify(S));
 
 // When the built-in video list changes, refresh every exercise that still uses
@@ -204,7 +206,9 @@ let editMode = false;
 const expandedHistory = new Set();
 
 function render() {
-  $('#main').innerHTML = S.tab === 'nutrition' ? renderNutrition() : S.tab === 'history' ? renderHistory() : renderWorkout();
+  const views = { nutrition: renderNutrition, history: renderHistory, weight: renderWeight };
+  $('#main').innerHTML = (views[S.tab] || renderWorkout)();
+  if (S.tab === 'weight') mountWeight();
   document.querySelectorAll('.nav-btn').forEach((b) => b.classList.toggle('on', b.dataset.tab === S.tab));
   const dot = $('#nav-active-dot');
   if (dot) dot.hidden = !S.active;
@@ -467,6 +471,282 @@ function renderNutrition() {
     ${notes}
     <button class="start-btn ${eaten[meal.id] ? 'ghost' : ''}" data-act="toggle-meal" data-id="${meal.id}">
       ${eaten[meal.id] ? `✓ ארוחת ${meal.name} סומנה להיום (לחץ לביטול)` : `סמן שאכלתי ארוחת ${meal.name}`}</button>`;
+}
+
+/* ================= Weight diary ================= */
+const W_MIN = 30, W_MAX = 200, W_TICK = 8; // px per 0.1 kg on the ruler
+const lastWeight = () => (S.weights.length ? S.weights[S.weights.length - 1].kg : null);
+let weighDraft = lastWeight() ?? 70;
+let weighWhen = null; // 'YYYY-MM-DDTHH:MM' when the user picked a time, null = now
+let weightMonth = (() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); })();
+let weightRange = '90';
+let weightListAll = false;
+const kgStr = (n) => Number(n).toFixed(1);
+const diffStr = (d) => (Math.abs(d) < 0.05 ? '0.0' : `${d > 0 ? '+' : '−'}${Math.abs(d).toFixed(1)}`);
+const localDT = (d) => `${todayKey(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const fmtDay = (d) => d.toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric', year: '2-digit' });
+const fmtTime = (d) => d.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' });
+
+function renderWeight() {
+  const ws = S.weights;
+  const last = ws[ws.length - 1];
+  const prev = ws[ws.length - 2];
+  const first = ws[0];
+
+  // Month calendar (week starts on Sunday, RTL grid)
+  const y = weightMonth.getFullYear(), m = weightMonth.getMonth();
+  const byDay = {};
+  ws.forEach((w) => { byDay[todayKey(new Date(w.ts))] = w; }); // sorted, so the last of each day wins
+  const cells = [];
+  for (let i = 0; i < new Date(y, m, 1).getDay(); i++) cells.push('<i></i>');
+  const days = new Date(y, m + 1, 0).getDate();
+  const today = todayKey();
+  for (let d = 1; d <= days; d++) {
+    const k = todayKey(new Date(y, m, d));
+    const w = byDay[k];
+    cells.push(w
+      ? `<button class="cal-day has ${k === today ? 'today' : ''}" data-act="weight-day" data-day="${k}"><span>${d}</span><b>${kgStr(w.kg)}</b></button>`
+      : `<div class="cal-day ${k === today ? 'today' : ''}"><span>${d}</span></div>`);
+  }
+  const now = new Date();
+  const atLatest = y === now.getFullYear() && m === now.getMonth();
+
+  // Ruler labels (one per kg)
+  const labels = [];
+  for (let kg = W_MIN; kg <= W_MAX; kg++) labels.push(`<span style="left:${(kg - W_MIN) * 10 * W_TICK}px">${kg}</span>`);
+
+  const desc = [...ws].reverse();
+  const shown = weightListAll ? desc : desc.slice(0, 15);
+  const rows = shown.map((w) => {
+    const i = ws.indexOf(w);
+    const d = new Date(w.ts);
+    const ch = i > 0 ? diffStr(w.kg - ws[i - 1].kg) : '';
+    return `<div class="w-row">
+      <span class="w-date">${fmtDay(d)}<small>יום ${'אבגדהוש'[d.getDay()]}׳</small></span>
+      <span class="w-time">${fmtTime(d)}</span>
+      <span class="w-kg">${kgStr(w.kg)}</span>
+      <span class="w-diff" dir="ltr">${ch}</span>
+      <button class="icon-btn danger" data-act="weight-del" data-id="${w.id}" aria-label="מחק">${ICON.trash}</button>
+    </div>`;
+  }).join('');
+
+  return `
+    <h2 class="page-title">מעקב משקל</h2>
+    <section class="card weigh-card">
+      <div class="weigh-label">משקל נוכחי</div>
+      <button class="weigh-value" data-act="weight-type" dir="ltr"><b id="weigh-num">${kgStr(weighDraft)}</b> KG</button>
+      <div class="ruler-wrap">
+        <div class="ruler" id="ruler"><div class="ruler-strip" style="width:${(W_MAX - W_MIN) * 10 * W_TICK}px">${labels.join('')}</div></div>
+        <i class="ruler-needle"></i>
+      </div>
+      <div class="weigh-row" dir="ltr">
+        <button class="step" data-act="weight-step" data-d="-1" aria-label="פחות 0.1">−0.1</button>
+        <input type="datetime-local" id="weigh-when" class="weigh-when" value="${weighWhen || localDT(new Date())}" max="${localDT(new Date())}">
+        <button class="step" data-act="weight-step" data-d="1" aria-label="עוד 0.1">+0.1</button>
+      </div>
+      <button class="start-btn" data-act="weight-save">שמור משקל</button>
+    </section>
+
+    ${ws.length ? `
+    <div class="stat-row">
+      <div class="stat"><b>${kgStr(last.kg)}</b><span>שקילה אחרונה</span></div>
+      <div class="stat"><b dir="ltr">${prev ? diffStr(last.kg - prev.kg) : '—'}</b><span>מהשקילה הקודמת</span></div>
+      <div class="stat"><b dir="ltr">${ws.length > 1 ? diffStr(last.kg - first.kg) : '—'}</b><span>מאז ${fmtDay(new Date(first.ts))}</span></div>
+    </div>
+
+    <section class="card w-section">
+      <div class="w-head"><h3>מגמת משקל (ק״ג)</h3>
+        <div class="seg mini">${[['30', 'חודש'], ['90', '3 חודשים'], ['all', 'הכל']].map(([v, t]) =>
+          `<button class="seg-btn ${weightRange === v ? 'on' : ''}" data-act="weight-range" data-r="${v}">${t}</button>`).join('')}</div>
+      </div>
+      <div id="weight-chart" class="w-chart"></div>
+    </section>` : ''}
+
+    <section class="card w-section">
+      <div class="cal-head">
+        <button class="icon-btn" data-act="weight-month" data-dir="-1" aria-label="חודש קודם"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <h3>${weightMonth.toLocaleDateString('he-IL', { month: 'long', year: 'numeric' })}</h3>
+        <button class="icon-btn" data-act="weight-month" data-dir="1" aria-label="חודש הבא" ${atLatest ? 'disabled' : ''}><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      </div>
+      <div class="cal-grid">${['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'].map((d) => `<em>${d}</em>`).join('')}${cells.join('')}</div>
+    </section>
+
+    <section class="card w-section">
+      <div class="w-head"><h3>כל השקילות</h3><span class="muted">${ws.length}</span></div>
+      ${ws.length ? `
+        <div class="w-row w-th"><span>תאריך</span><span>שעה</span><span>משקל</span><span>שינוי</span><span></span></div>
+        ${rows}
+        ${!weightListAll && ws.length > 15 ? '<button class="btn small full" data-act="weight-more">הצג את כל השקילות</button>' : ''}`
+      : '<div class="empty small">עדיין אין שקילות. כוון את המשקל למעלה ולחץ "שמור משקל".</div>'}
+    </section>`;
+}
+
+// Runs after the weight screen is in the DOM: ruler position + chart.
+function mountWeight() {
+  const ruler = $('#ruler');
+  if (ruler) {
+    const half = ruler.clientWidth / 2;
+    const strip = $('.ruler-strip', ruler);
+    strip.style.marginLeft = `${half}px`;
+    strip.style.marginRight = `${half}px`;
+    ruler.scrollLeft = Math.round((weighDraft - W_MIN) * 10) * W_TICK;
+    let snapT;
+    ruler.addEventListener('scroll', () => {
+      const v = Math.min(W_MAX, Math.max(W_MIN, W_MIN + Math.round(ruler.scrollLeft / W_TICK) / 10));
+      if (v !== weighDraft) { weighDraft = Math.round(v * 10) / 10; $('#weigh-num').textContent = kgStr(weighDraft); }
+      clearTimeout(snapT);
+      snapT = setTimeout(() => {
+        const x = Math.round((weighDraft - W_MIN) * 10) * W_TICK;
+        if (Math.abs(ruler.scrollLeft - x) > 0.5) ruler.scrollTo({ left: x, behavior: 'smooth' });
+      }, 140);
+    }, { passive: true });
+  }
+  const when = $('#weigh-when');
+  if (when) when.addEventListener('change', () => { weighWhen = when.value || null; });
+  drawWeightChart();
+}
+
+function setWeighDraft(v, smooth = true) {
+  weighDraft = Math.round(Math.min(W_MAX, Math.max(W_MIN, v)) * 10) / 10;
+  const num = $('#weigh-num');
+  if (num) num.textContent = kgStr(weighDraft);
+  const ruler = $('#ruler');
+  if (ruler) ruler.scrollTo({ left: Math.round((weighDraft - W_MIN) * 10) * W_TICK, behavior: smooth ? 'smooth' : 'auto' });
+}
+
+function niceStep(span) {
+  const raw = span / 4;
+  const p = 10 ** Math.floor(Math.log10(raw));
+  return [1, 2, 2.5, 5, 10].map((k) => k * p).find((s) => s >= raw) || raw;
+}
+
+function drawWeightChart() {
+  const box = $('#weight-chart');
+  if (!box) return;
+  const from = weightRange === 'all' ? 0 : Date.now() - Number(weightRange) * 864e5;
+  const pts = S.weights.filter((w) => w.ts >= from);
+  if (pts.length < 2) {
+    box.innerHTML = `<div class="empty small">${S.weights.length < 2 ? 'אחרי 2 שקילות יופיע כאן גרף.' : 'אין מספיק שקילות בטווח הזה.'}</div>`;
+    return;
+  }
+  const W = box.clientWidth, H = 190;
+  const m = { l: 36, r: 16, t: 26, b: 24 };
+  let lo = Math.min(...pts.map((p) => p.kg)), hi = Math.max(...pts.map((p) => p.kg));
+  if (hi - lo < 1) { const c = (hi + lo) / 2; lo = c - 0.5; hi = c + 0.5; }
+  const step = niceStep(hi - lo);
+  lo = Math.floor(lo / step) * step; hi = Math.ceil(hi / step) * step;
+  const t0 = pts[0].ts, t1 = pts[pts.length - 1].ts;
+  const X = (t) => m.l + ((t - t0) / (t1 - t0 || 1)) * (W - m.l - m.r);
+  const Y = (kg) => m.t + (1 - (kg - lo) / (hi - lo)) * (H - m.t - m.b);
+  const grid = [];
+  for (let v = lo; v <= hi + 1e-9; v += step) {
+    grid.push(`<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}" class="c-grid"/>
+      <text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end" class="c-axis">${Number(v.toFixed(2))}</text>`);
+  }
+  const line = pts.map((p, i) => `${i ? 'L' : 'M'}${X(p.ts).toFixed(1)},${Y(p.kg).toFixed(1)}`).join('');
+  const dots = pts.length <= 40 ? pts.map((p) => `<circle cx="${X(p.ts)}" cy="${Y(p.kg)}" r="4" class="c-dot"/>`).join('') : '';
+  const lp = pts[pts.length - 1];
+  const d0 = new Date(t0), d1 = new Date(t1);
+  box.innerHTML = `
+    <svg class="c-svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="גרף משקל">
+      ${grid.join('')}
+      <path d="${line}" class="c-line"/>
+      ${dots}
+      <circle cx="${X(lp.ts)}" cy="${Y(lp.kg)}" r="5" class="c-dot last"/>
+      <text x="${Math.min(X(lp.ts), W - m.r - 14)}" y="${Y(lp.kg) - 11}" text-anchor="middle" class="c-val">${kgStr(lp.kg)}</text>
+      <text x="${m.l}" y="${H - 6}" text-anchor="start" class="c-axis">${d0.getDate()}/${d0.getMonth() + 1}</text>
+      <text x="${W - m.r}" y="${H - 6}" text-anchor="end" class="c-axis">${d1.getDate()}/${d1.getMonth() + 1}</text>
+      <g class="c-hover" visibility="hidden"><line class="c-cross" y1="${m.t - 6}" y2="${H - m.b}"/><circle r="6" class="c-dot hot"/></g>
+    </svg>
+    <div class="c-tip" dir="rtl" hidden></div>`;
+  const svg = $('svg', box), hover = $('.c-hover', svg), tip = $('.c-tip', box);
+  const show = (e) => {
+    const r = svg.getBoundingClientRect();
+    const x = e.clientX - r.left;
+    let best = pts[0];
+    pts.forEach((p) => { if (Math.abs(X(p.ts) - x) < Math.abs(X(best.ts) - x)) best = p; });
+    const px = X(best.ts), py = Y(best.kg);
+    hover.setAttribute('visibility', 'visible');
+    $('line', hover).setAttribute('x1', px); $('line', hover).setAttribute('x2', px);
+    $('circle', hover).setAttribute('cx', px); $('circle', hover).setAttribute('cy', py);
+    const d = new Date(best.ts);
+    tip.innerHTML = `<b>${kgStr(best.kg)} ק״ג</b><span>${fmtDay(d)} · ${fmtTime(d)}</span>`;
+    tip.hidden = false;
+    tip.style.left = `${Math.min(Math.max(px, 60), W - 60)}px`;
+  };
+  svg.addEventListener('pointerdown', show);
+  svg.addEventListener('pointermove', show);
+  svg.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') { hover.setAttribute('visibility', 'hidden'); tip.hidden = true; } });
+}
+window.addEventListener('resize', () => { if (S.tab === 'weight') drawWeightChart(); });
+
+function saveWeight() {
+  const when = weighWhen ? new Date(weighWhen) : new Date();
+  if (isNaN(when) || when.getTime() > Date.now() + 60000) { toast('אי אפשר לשמור שקילה בעתיד'); return; }
+  const kg = weighDraft;
+  const day = todayKey(when);
+  const same = S.weights.filter((w) => todayKey(new Date(w.ts)) === day);
+  const add = (replace) => {
+    if (replace) S.weights = S.weights.filter((w) => !same.includes(w));
+    S.weights.push({ id: uid(), ts: when.getTime(), kg });
+    S.weights.sort((a, b) => a.ts - b.ts);
+    weighWhen = null;
+    weightMonth = new Date(when.getFullYear(), when.getMonth(), 1);
+    save(); render(); vibrate(20);
+    toast(`נשמר: ${kgStr(kg)} ק״ג`);
+  };
+  if (!same.length) return add(false);
+  const isToday = day === todayKey();
+  confirmSheet(isToday ? 'כבר שקלת היום' : `כבר יש שקילה ב-${fmtDay(when)}`,
+    `נשמר: ${same.map((w) => `${kgStr(w.kg)} ק״ג (${fmtTime(new Date(w.ts))})`).join(', ')}.<br>להחליף בשקילה החדשה (${kgStr(kg)}) או להוסיף עוד אחת?`, [
+      { label: 'החלף', cls: 'primary', run: () => add(true) },
+      { label: 'הוסף שקילה נוספת', run: () => add(false) },
+      { label: 'ביטול' },
+    ]);
+}
+
+function deleteWeight(id) {
+  const w = S.weights.find((x) => x.id === id);
+  if (!w) return;
+  const d = new Date(w.ts);
+  confirmSheet('למחוק את השקילה?', `${kgStr(w.kg)} ק״ג · ${fmtDay(d)} · ${fmtTime(d)}`, [
+    { label: 'מחק', cls: 'danger', run: () => { S.weights = S.weights.filter((x) => x.id !== id); save(); render(); } },
+    { label: 'ביטול' },
+  ]);
+}
+
+function openWeightDay(key) {
+  const list = S.weights.filter((w) => todayKey(new Date(w.ts)) === key);
+  if (!list.length) return;
+  const d = new Date(list[0].ts);
+  openSheet(`
+    <div class="sheet-title">${d.toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</div>
+    <div class="day-list">${list.map((w) => `
+      <div class="day-item"><b>${kgStr(w.kg)} ק״ג</b><span>${fmtTime(new Date(w.ts))}</span>
+        <button class="btn small danger" data-del="${w.id}">מחק</button></div>`).join('')}</div>
+    <div class="sheet-actions"><button class="btn" data-act="close-sheet">סגור</button></div>`, (sheet) => {
+    sheet.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => {
+      closeSheet(); setTimeout(() => deleteWeight(b.dataset.del), 220);
+    }));
+  });
+}
+
+function openWeightTyper() {
+  openSheet(`
+    <div class="sheet-title">הקלד משקל</div>
+    <div class="stepper"><input id="kg-input" class="big-input" type="number" inputmode="decimal" step="0.1" min="${W_MIN}" max="${W_MAX}" value="${kgStr(weighDraft)}"></div>
+    <div class="sheet-text">ק״ג</div>
+    <div class="sheet-actions"><button class="btn primary" id="kg-ok">אישור</button><button class="btn" data-act="close-sheet">ביטול</button></div>`, (sheet) => {
+    const inp = $('#kg-input', sheet);
+    setTimeout(() => { inp.focus(); inp.select(); }, 250);
+    const ok = () => {
+      const v = parseFloat(String(inp.value).replace(',', '.'));
+      if (!(v >= W_MIN && v <= W_MAX)) { toast(`משקל בין ${W_MIN} ל-${W_MAX}`); return; }
+      closeSheet(); setWeighDraft(v, false);
+    };
+    $('#kg-ok', sheet).addEventListener('click', ok);
+    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') ok(); });
+  });
 }
 
 /* ================= Bottom sheet ================= */
@@ -844,6 +1124,17 @@ const actions = {
     { label: 'מחק', cls: 'danger', run: () => { S.history = S.history.filter((h) => h.id !== el.dataset.id); save(); render(); } },
     { label: 'ביטול' },
   ]),
+  'weight-save': saveWeight,
+  'weight-step': (el) => setWeighDraft(weighDraft + Number(el.dataset.d) / 10),
+  'weight-type': openWeightTyper,
+  'weight-del': (el) => deleteWeight(el.dataset.id),
+  'weight-day': (el) => openWeightDay(el.dataset.day),
+  'weight-month': (el) => {
+    weightMonth = new Date(weightMonth.getFullYear(), weightMonth.getMonth() + Number(el.dataset.dir), 1);
+    render();
+  },
+  'weight-range': (el) => { weightRange = el.dataset.r; render(); },
+  'weight-more': () => { weightListAll = true; render(); },
   'meal-tab': (el) => { S.mealTab = el.dataset.id; save(); render(); },
   'toggle-meal': (el) => {
     const k = todayKey();
