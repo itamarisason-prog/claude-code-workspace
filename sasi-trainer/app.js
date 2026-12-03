@@ -65,8 +65,11 @@ const save = () => localStorage.setItem(STORE_KEY, JSON.stringify(S));
 // When the built-in video list changes, refresh every exercise that still uses
 // a default video. Videos the user picked or uploaded are left alone.
 if (S.videoDefaultsVersion !== VIDEO_DEFAULTS_VERSION) {
+  // Exercises that had no built-in video before version 4 were saved with
+  // video: null, so "no video" there was the app's choice, not the user's.
+  const hadNoDefault = (S.videoDefaultsVersion || 0) < 4 ? ['סטטי על הישבן עם פלטה מעל הראש'] : [];
   S.workouts.forEach((w) => w.exercises.forEach((e) => {
-    if (hasDefaultVideo(e)) e.video = defaultVideo(e.name);
+    if (hasDefaultVideo(e) || (e.video === null && hadNoDefault.includes(e.name))) e.video = defaultVideo(e.name);
   }));
   S.videoDefaultsVersion = VIDEO_DEFAULTS_VERSION;
   delete S.videosSeeded;

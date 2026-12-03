@@ -134,7 +134,7 @@ const COLUMN_TITLES = { protein: 'חלבון', carbs: 'פחמימה', fat: 'שו
 // with the app, e.g. 'videos/bench-press.mp4'.
 // After changing this list, increase VIDEO_DEFAULTS_VERSION so installed
 // copies pick up the new videos (videos the user chose himself are kept).
-const VIDEO_DEFAULTS_VERSION = 3;
+const VIDEO_DEFAULTS_VERSION = 4;
 const DEFAULT_VIDEOS = {
   'לחיצת חזה עם משקולות בשיפוע עליון': 'videos/w1-1-incline-dumbbell-press.mp4',
   'בנץ\' פרס': 'videos/w1-2-bench-press.mp4',
@@ -143,12 +143,13 @@ const DEFAULT_VIDEOS = {
   'פשיטת מרפק עם מוט': 'videos/w1-5-bar-pushdown.mp4',
   'פשיטת מרפק עם חבל מאחורי הראש': 'videos/w1-6-overhead-rope-extension.mp4',
   'סקוואט עם מוט חופשי': 'videos/w1-7-barbell-squat.mp4',
-  'פולי עליון עם מוט': 'CAwf7n6Luuc',
-  'חתירה אופקית עם משולש': 'oFtfkSElE0s',
-  'חתירה במכונה': 'ev_CmpFI1i0',
-  'פייספול': '0Po47vvj9g4',
-  'יד קדמית עם מוט בקרוס': 'd7friQusjF8',
-  'יד קדמית בישיבה 2 ידיים מאחורי הגב': 't24mTZKfpGg',
+  'פולי עליון עם מוט': 'videos/w2-1-lat-pulldown-bar.mp4',
+  'חתירה אופקית עם משולש': 'videos/w2-2-seated-cable-row-triangle.mp4',
+  'חתירה במכונה': 'videos/w2-3-machine-row.mp4',
+  'פייספול': 'videos/w2-4-face-pull.mp4',
+  'יד קדמית עם מוט בקרוס': 'videos/w2-5-cable-bar-curl.mp4',
+  'יד קדמית בישיבה 2 ידיים מאחורי הגב': 'videos/w2-6-seated-curl-behind-back.mp4',
+  'סטטי על הישבן עם פלטה מעל הראש': 'videos/w2-7-plate-overhead-hold.mp4',
   'לחיצת חזה עם משקולות בשיפוע נטראלי': 'M0tN99QgPyU',
   'פולי עליון עם משולש': '-HA56qLRK84',
   'יד קדמית עם 2 משקולות בעמידה': 'ykJmrZ5v0Oo',
