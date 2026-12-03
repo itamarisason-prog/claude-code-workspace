@@ -134,7 +134,8 @@ const COLUMN_TITLES = { protein: 'חלבון', carbs: 'פחמימה', fat: 'שו
 // with the app, e.g. 'videos/bench-press.mp4'.
 // After changing this list, increase VIDEO_DEFAULTS_VERSION so installed
 // copies pick up the new videos (videos the user chose himself are kept).
-const VIDEO_DEFAULTS_VERSION = 4;
+// A key 'workout name / exercise name' gives one workout its own video for an exercise.
+const VIDEO_DEFAULTS_VERSION = 5;
 const DEFAULT_VIDEOS = {
   'לחיצת חזה עם משקולות בשיפוע עליון': 'videos/w1-1-incline-dumbbell-press.mp4',
   'בנץ\' פרס': 'videos/w1-2-bench-press.mp4',
@@ -150,12 +151,13 @@ const DEFAULT_VIDEOS = {
   'יד קדמית עם מוט בקרוס': 'videos/w2-5-cable-bar-curl.mp4',
   'יד קדמית בישיבה 2 ידיים מאחורי הגב': 'videos/w2-6-seated-curl-behind-back.mp4',
   'סטטי על הישבן עם פלטה מעל הראש': 'videos/w2-7-plate-overhead-hold.mp4',
-  'לחיצת חזה עם משקולות בשיפוע נטראלי': 'M0tN99QgPyU',
-  'פולי עליון עם משולש': '-HA56qLRK84',
-  'יד קדמית עם 2 משקולות בעמידה': 'ykJmrZ5v0Oo',
-  'פשיטת מרפק עם חבל': 'd-ySLTHUgQA',
-  'לאנג\' בולגרי עם משקולת': '-IpkZv8tZYM',
-  'הרמת רגליים למעלה מהריצפה': 'sY2ZgV2Sj_s',
+  'לחיצת חזה עם משקולות בשיפוע נטראלי': 'videos/w3-1-neutral-incline-dumbbell-press.mp4',
+  'פולי עליון עם משולש': 'videos/w3-2-lat-pulldown-triangle.mp4',
+  'אימון 3 / לחיצת כתפיים עם משקולות בישיבה': 'videos/w3-3-seated-shoulder-press.mp4',
+  'יד קדמית עם 2 משקולות בעמידה': 'videos/w3-4-standing-dumbbell-curl.mp4',
+  'פשיטת מרפק עם חבל': 'videos/w3-5-rope-pushdown.mp4',
+  'לאנג\' בולגרי עם משקולת': 'videos/w3-6-bulgarian-split-squat.mp4',
+  'הרמת רגליים למעלה מהריצפה': 'videos/w3-7-lying-leg-raise.mp4',
 };
 
 // The YouTube IDs the first version shipped with (used to recognise untouched defaults). Do not edit.

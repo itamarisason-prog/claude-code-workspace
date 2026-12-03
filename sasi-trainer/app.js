@@ -15,7 +15,7 @@ function buildProgram() {
       rest,
       note: note || '',
       comment: '',
-      video: defaultVideo(name),
+      video: defaultVideo(name, w.name),
       sets: sets.map(([reps, weight]) => ({ id: uid(), reps, weight })),
     })),
   }));
@@ -23,8 +23,10 @@ function buildProgram() {
 
 // video: { type: 'youtube', id } | { type: 'bundled', src } | { type: 'file', key, name } | null
 // `def: true` marks a video that came from DEFAULT_VIDEOS (not chosen by the user).
-function defaultVideo(name) {
-  const d = DEFAULT_VIDEOS[name];
+// A key 'workout / exercise' in DEFAULT_VIDEOS wins over the plain exercise name,
+// so the same exercise can have a different video in a specific workout.
+function defaultVideo(name, workoutName) {
+  const d = DEFAULT_VIDEOS[`${workoutName} / ${name}`] || DEFAULT_VIDEOS[name];
   if (!d) return null;
   return d.startsWith('videos/') ? { type: 'bundled', src: d, def: true } : { type: 'youtube', id: d, def: true };
 }
@@ -69,7 +71,7 @@ if (S.videoDefaultsVersion !== VIDEO_DEFAULTS_VERSION) {
   // video: null, so "no video" there was the app's choice, not the user's.
   const hadNoDefault = (S.videoDefaultsVersion || 0) < 4 ? ['סטטי על הישבן עם פלטה מעל הראש'] : [];
   S.workouts.forEach((w) => w.exercises.forEach((e) => {
-    if (hasDefaultVideo(e) || (e.video === null && hadNoDefault.includes(e.name))) e.video = defaultVideo(e.name);
+    if (hasDefaultVideo(e) || (e.video === null && hadNoDefault.includes(e.name))) e.video = defaultVideo(e.name, w.name);
   }));
   S.videoDefaultsVersion = VIDEO_DEFAULTS_VERSION;
   delete S.videosSeeded;
@@ -632,12 +634,12 @@ function closeVideoPlayer() {
 
 function openVideoEditor(exId) {
   closeVideoPlayer();
-  const { ex } = findExercise(exId);
+  const { w, ex } = findExercise(exId);
   if (!ex) return;
   const v = ex.video;
   const current = !v ? 'אין עדיין סרטון לתרגיל הזה.'
     : `כרגע: ${VIDEO_LABEL[v.type]}${v.type === 'file' && v.name ? ` (${esc(v.name)})` : ''}.`;
-  const dflt = defaultVideo(ex.name);
+  const dflt = defaultVideo(ex.name, w.name);
   const canRestore = dflt && !hasDefaultVideo(ex);
   const search = `https://www.youtube.com/results?search_query=${encodeURIComponent(ex.name + ' תרגיל')}`;
   openSheet(`
@@ -681,7 +683,7 @@ function openVideoEditor(exId) {
       }
     });
     const restore = $('#video-restore', sheet);
-    if (restore) restore.addEventListener('click', () => { ex.video = defaultVideo(ex.name); done(); closeSheet(); setTimeout(() => openVideoPlayer(ex.id), 220); });
+    if (restore) restore.addEventListener('click', () => { ex.video = defaultVideo(ex.name, w.name); done(); closeSheet(); setTimeout(() => openVideoPlayer(ex.id), 220); });
     const rm = $('#video-remove', sheet);
     if (rm) rm.addEventListener('click', () => { ex.video = null; done(); closeSheet(); });
   });
