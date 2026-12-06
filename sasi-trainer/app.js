@@ -51,6 +51,7 @@ function freshState() {
     history: [],
     meals: {}, // { 'YYYY-MM-DD': { breakfast: true, ... } }
     weights: [], // [{ id, ts, kg }] sorted by ts
+    nutrition: JSON.parse(JSON.stringify(NUTRITION)), // editable copy of the plan
   };
 }
 
@@ -64,6 +65,7 @@ function loadState() {
 
 let S = loadState();
 if (!Array.isArray(S.weights)) S.weights = [];
+if (!Array.isArray(S.nutrition) || !S.nutrition.length) S.nutrition = JSON.parse(JSON.stringify(NUTRITION));
 const save = () => localStorage.setItem(STORE_KEY, JSON.stringify(S));
 
 // When the built-in video list changes, refresh every exercise that still uses
@@ -209,6 +211,7 @@ function render() {
   const views = { nutrition: renderNutrition, history: renderHistory, weight: renderWeight };
   $('#main').innerHTML = (views[S.tab] || renderWorkout)();
   if (S.tab === 'weight') mountWeight();
+  if (S.tab === 'nutrition' && nutEdit) document.querySelectorAll('.nut-item textarea').forEach((t) => { t.style.height = `${t.scrollHeight}px`; });
   document.querySelectorAll('.nav-btn').forEach((b) => b.classList.toggle('on', b.dataset.tab === S.tab));
   const dot = $('#nav-active-dot');
   if (dot) dot.hidden = !S.active;
@@ -413,11 +416,59 @@ function renderHistory() {
     ${items}`;
 }
 
+let nutEdit = false;
+const NUT_LISTS = { protein: 'columns', carbs: 'columns', fat: 'columns', options: '', notes: '' };
+// The array behind a list name: columns.protein / options / notes
+function nutList(meal, list) {
+  if (NUT_LISTS[list] === 'columns') return meal.columns && meal.columns[list];
+  return meal[list];
+}
+const filled = (arr) => (arr || []).filter((x) => String(x).trim());
+
+function renderNutritionEdit(meal) {
+  const items = (list, multiline) => {
+    const arr = nutList(meal, list) || [];
+    return `${arr.map((it, i) => `
+      <div class="nut-item">
+        ${multiline
+          ? `<textarea rows="2" data-act="nut-item" data-meal="${meal.id}" data-list="${list}" data-i="${i}" placeholder="כתוב כאן...">${esc(it)}</textarea>`
+          : `<input type="text" value="${esc(it)}" data-act="nut-item" data-meal="${meal.id}" data-list="${list}" data-i="${i}" placeholder="כתוב כאן...">`}
+        <button class="icon-btn danger" data-act="nut-del" data-list="${list}" data-i="${i}" aria-label="מחק">${ICON.close}</button>
+      </div>`).join('')}
+      <button class="btn small nut-add" data-act="nut-add" data-list="${list}">${ICON.plus} הוסף</button>`;
+  };
+  const cols = meal.columns ? Object.keys(COLUMN_TITLES).map((k) => `
+    <section class="nut-sec"><h4>${COLUMN_TITLES[k]}</h4>${items(k, false)}</section>`).join('')
+    : `<button class="add-ex" data-act="nut-add-section" data-sec="columns">${ICON.plus} הוסף רשימות חלבון / פחמימה / שומן</button>`;
+  const titled = (sec, titleKey, defTitle, addLabel) => (meal[sec] ? `
+    <section class="nut-sec">
+      <label class="field"><span>כותרת</span>
+        <input type="text" value="${esc(meal[titleKey] || '')}" placeholder="${defTitle}" data-act="nut-field" data-meal="${meal.id}" data-key="${titleKey}"></label>
+      ${items(sec, true)}
+    </section>`
+    : `<button class="add-ex" data-act="nut-add-section" data-sec="${sec}">${ICON.plus} ${addLabel}</button>`);
+
+  return `
+    <div class="edit-panel">
+      <div class="edit-grid">
+        <label class="field"><span>שם הארוחה</span>
+          <input type="text" value="${esc(meal.name)}" data-act="nut-field" data-meal="${meal.id}" data-key="name"></label>
+        <label class="field"><span>קלוריות לארוחה</span>
+          <input type="text" value="${esc(meal.calories)}" placeholder="600-800" data-act="nut-field" data-meal="${meal.id}" data-key="calories"></label>
+      </div>
+    </div>
+    ${cols}
+    ${titled('options', 'optionsTitle', 'אופציות', 'הוסף רשימת אופציות')}
+    ${titled('notes', 'notesTitle', 'דגשים', 'הוסף דגשים והערות')}
+    <button class="link muted reset-link" data-act="nut-reset">שחזור תוכנית התזונה המקורית</button>`;
+}
+
 function renderNutrition() {
+  const N = S.nutrition;
   const today = todayKey();
   const eaten = S.meals[today] || {};
-  const doneCount = NUTRITION.filter((m) => eaten[m.id]).length;
-  const meal = NUTRITION.find((m) => m.id === S.mealTab) || NUTRITION[0];
+  const doneCount = N.filter((m) => eaten[m.id]).length;
+  const meal = N.find((m) => m.id === S.mealTab) || N[0];
 
   // last 7 days strip
   const days = [];
@@ -425,52 +476,62 @@ function renderNutrition() {
     const d = new Date();
     d.setDate(d.getDate() - i);
     const k = todayKey(d);
-    const c = NUTRITION.filter((m) => (S.meals[k] || {})[m.id]).length;
+    const c = N.filter((m) => (S.meals[k] || {})[m.id]).length;
     days.push(`<div class="day ${i === 0 ? 'today' : ''}">
       <span>${d.toLocaleDateString('he-IL', { weekday: 'narrow' })}</span>
-      <i class="ring" style="--p:${(c / NUTRITION.length) * 100}">${c}</i></div>`);
+      <i class="ring" style="--p:${(c / N.length) * 100}">${c}</i></div>`);
   }
 
-  const checklist = NUTRITION.map((m) => `
+  const checklist = N.map((m) => `
     <button class="meal-chip ${eaten[m.id] ? 'on' : ''}" data-act="toggle-meal" data-id="${m.id}">
-      <span class="meal-box">${eaten[m.id] ? ICON.check : ''}</span>${m.name}</button>`).join('');
+      <span class="meal-box">${eaten[m.id] ? ICON.check : ''}</span>${esc(m.name)}</button>`).join('');
 
-  const columns = meal.columns ? `
+  const head = `
+    <h2 class="page-title">תוכנית תזונה</h2>
+    ${nutEdit ? '' : `<section class="card today-card">
+      <div class="today-head"><h3>היום</h3><span class="today-count">${doneCount}/${N.length} ארוחות</span></div>
+      <div class="meal-chips">${checklist}</div>
+      <div class="week">${days.join('')}</div>
+    </section>`}
+    <div class="seg-row"><div class="seg wide">
+      ${N.map((m) => `<button class="seg-btn ${m.id === meal.id ? 'on' : ''}" data-act="meal-tab" data-id="${m.id}">${esc(m.name)}</button>`).join('')}
+    </div>
+    <button class="icon-btn ${nutEdit ? 'on' : ''}" data-act="nut-toggle-edit" aria-label="עריכת תוכנית התזונה">${ICON.edit}</button></div>
+    ${nutEdit ? '<div class="edit-banner">מצב עריכה — שינויים נשמרים אוטומטית <button class="btn tiny" data-act="nut-toggle-edit">סיום עריכה</button></div>' : ''}`;
+
+  if (nutEdit) return head + renderNutritionEdit(meal);
+
+  const colKeys = meal.columns ? Object.keys(COLUMN_TITLES).filter((k) => filled(meal.columns[k]).length) : [];
+  const columns = colKeys.length ? `
     <div class="cols">
-      ${Object.keys(COLUMN_TITLES).map((k) => `
+      ${colKeys.map((k) => `
         <section class="col">
           <h4>${COLUMN_TITLES[k]}</h4>
-          <ul>${meal.columns[k].map((it) => `<li>${esc(it)}</li>`).join('')}</ul>
+          <ul>${filled(meal.columns[k]).map((it) => `<li>${esc(it)}</li>`).join('')}</ul>
         </section>`).join('')}
     </div>` : '';
 
-  const options = meal.options ? `
-    <h4 class="section-bar">${meal.optionsTitle}</h4>
-    <ol class="options">${meal.options.map((o, i) => `<li><span class="opt-num">${i + 1}</span><span>${esc(o)}</span></li>`).join('')}</ol>` : '';
+  const opts = filled(meal.options);
+  const options = opts.length ? `
+    <h4 class="section-bar">${esc(meal.optionsTitle || 'אופציות')}</h4>
+    <ol class="options">${opts.map((o, i) => `<li><span class="opt-num">${i + 1}</span><span>${esc(o)}</span></li>`).join('')}</ol>` : '';
 
-  const notes = meal.notes ? `
+  const nts = filled(meal.notes);
+  const notes = nts.length ? `
     <div class="notes">
-      <h4>${meal.notesTitle} -</h4>
-      <ul>${meal.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>
+      <h4>${esc(meal.notesTitle || 'דגשים')} -</h4>
+      <ul>${nts.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>
     </div>` : '';
 
-  return `
-    <h2 class="page-title">תוכנית תזונה</h2>
-    <section class="card today-card">
-      <div class="today-head"><h3>היום</h3><span class="today-count">${doneCount}/${NUTRITION.length} ארוחות</span></div>
-      <div class="meal-chips">${checklist}</div>
-      <div class="week">${days.join('')}</div>
-    </section>
-    <div class="seg-row"><div class="seg wide">
-      ${NUTRITION.map((m) => `<button class="seg-btn ${m.id === meal.id ? 'on' : ''}" data-act="meal-tab" data-id="${m.id}">${m.name}</button>`).join('')}
-    </div></div>
-    <div class="cal-line"><u>סך קלורי לארוחה</u> - <b>${meal.calories}</b> קלוריות</div>
-    <h3 class="meal-bar">${meal.name}</h3>
+  return `${head}
+    ${String(meal.calories).trim() ? `<div class="cal-line"><u>סך קלורי לארוחה</u> - <b>${esc(meal.calories)}</b> קלוריות</div>` : ''}
+    <h3 class="meal-bar">${esc(meal.name)}</h3>
     ${columns}
     ${options}
     ${notes}
+    ${!columns && !options && !notes ? '<div class="empty small">אין עדיין פריטים בארוחה הזו. לחץ על העיפרון כדי להוסיף.</div>' : ''}
     <button class="start-btn ${eaten[meal.id] ? 'ghost' : ''}" data-act="toggle-meal" data-id="${meal.id}">
-      ${eaten[meal.id] ? `✓ ארוחת ${meal.name} סומנה להיום (לחץ לביטול)` : `סמן שאכלתי ארוחת ${meal.name}`}</button>`;
+      ${eaten[meal.id] ? `✓ ארוחת ${esc(meal.name)} סומנה להיום (לחץ לביטול)` : `סמן שאכלתי ארוחת ${esc(meal.name)}`}</button>`;
 }
 
 /* ================= Weight diary ================= */
@@ -750,7 +811,11 @@ function openWeightTyper() {
 }
 
 /* ================= Bottom sheet ================= */
+let sheetCloseTimer = null;
 function openSheet(html, onMount) {
+  // A sheet opened right after another one closed (e.g. a confirm step) must not be
+  // wiped by the previous sheet's pending close.
+  clearTimeout(sheetCloseTimer);
   const root = $('#sheet-root');
   root.innerHTML = `<div class="sheet-backdrop" data-act="close-sheet"></div><div class="sheet" role="dialog">${html}</div>`;
   root.hidden = false;
@@ -760,7 +825,8 @@ function openSheet(html, onMount) {
 function closeSheet() {
   const root = $('#sheet-root');
   root.classList.remove('open');
-  setTimeout(() => { root.hidden = true; root.innerHTML = ''; }, 200);
+  clearTimeout(sheetCloseTimer);
+  sheetCloseTimer = setTimeout(() => { root.hidden = true; root.innerHTML = ''; }, 200);
 }
 
 function openValueEditor(exId, setId, field) {
@@ -1136,6 +1202,30 @@ const actions = {
   'weight-range': (el) => { weightRange = el.dataset.r; render(); },
   'weight-more': () => { weightListAll = true; render(); },
   'meal-tab': (el) => { S.mealTab = el.dataset.id; save(); render(); },
+  'nut-toggle-edit': () => { nutEdit = !nutEdit; render(); },
+  'nut-add': (el) => {
+    const meal = S.nutrition.find((m) => m.id === S.mealTab) || S.nutrition[0];
+    nutList(meal, el.dataset.list).push('');
+    save(); render();
+    const box = document.querySelectorAll(`[data-act="nut-item"][data-list="${el.dataset.list}"]`);
+    const last = box[box.length - 1];
+    if (last) { last.scrollIntoView({ behavior: 'smooth', block: 'center' }); last.focus(); }
+  },
+  'nut-del': (el) => {
+    const meal = S.nutrition.find((m) => m.id === S.mealTab) || S.nutrition[0];
+    nutList(meal, el.dataset.list).splice(Number(el.dataset.i), 1);
+    save(); render();
+  },
+  'nut-add-section': (el) => {
+    const meal = S.nutrition.find((m) => m.id === S.mealTab) || S.nutrition[0];
+    if (el.dataset.sec === 'columns') meal.columns = { protein: [''], carbs: [''], fat: [''] };
+    else meal[el.dataset.sec] = [''];
+    save(); render();
+  },
+  'nut-reset': () => confirmSheet('לשחזר את תוכנית התזונה המקורית?', 'כל השינויים שעשית בארוחות יימחקו. הסימונים של מה שאכלת נשמרים.', [
+    { label: 'שחזר', cls: 'danger', run: () => { S.nutrition = JSON.parse(JSON.stringify(NUTRITION)); save(); render(); } },
+    { label: 'ביטול' },
+  ]),
   'toggle-meal': (el) => {
     const k = todayKey();
     const day = S.meals[k] || (S.meals[k] = {});
@@ -1162,6 +1252,17 @@ document.addEventListener('input', (e) => {
     save();
     const btn = document.querySelector(`.seg-btn[data-id="${w.id}"]`);
     if (btn) btn.firstChild.textContent = w.name || ' ';
+  } else if (el.dataset.act === 'nut-field' || el.dataset.act === 'nut-item') {
+    const meal = S.nutrition.find((m) => m.id === el.dataset.meal);
+    if (!meal) return;
+    if (el.dataset.act === 'nut-field') meal[el.dataset.key] = el.value;
+    else nutList(meal, el.dataset.list)[Number(el.dataset.i)] = el.value;
+    save();
+    if (el.dataset.key === 'name') {
+      const btn = document.querySelector(`.seg-btn[data-act="meal-tab"][data-id="${meal.id}"]`);
+      if (btn) btn.textContent = el.value || ' ';
+    }
+    if (el.tagName === 'TEXTAREA') { el.style.height = 'auto'; el.style.height = `${el.scrollHeight}px`; }
   } else if (el.dataset.act === 'ex-field') {
     const { ex } = findExercise(el.dataset.ex);
     const f = el.dataset.field;
